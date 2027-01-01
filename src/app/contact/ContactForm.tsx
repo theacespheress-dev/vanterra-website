@@ -3,9 +3,24 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { ArrowRight, CircleCheck } from "lucide-react";
 import { buttonClass } from "@/components/ui/Button";
-import { sendEnquiry, type EnquiryState, type FieldName } from "./actions";
+import { isStaticExport } from "@/config/paths";
+import { sendEnquiry } from "./actions";
+import { isSpam, notConnectedMessage, readEnquiry, validateEnquiry, type EnquiryState, type FieldName } from "./enquiry";
 
 const initialState: EnquiryState = { status: "idle" };
+
+/**
+ * GitHub Pages has no server, so the static build checks the fields in the
+ * browser and then says the form is not connected yet, instead of pretending
+ * to send. Everywhere else the server action sends the enquiry.
+ */
+async function checkOnly(_prev: EnquiryState, formData: FormData): Promise<EnquiryState> {
+  if (isSpam(formData)) return { status: "idle" };
+  const values = readEnquiry(formData);
+  return validateEnquiry(values) ?? { status: "error", message: notConnectedMessage(), values };
+}
+
+const submitEnquiry = isStaticExport ? checkOnly : sendEnquiry;
 
 const fields: { name: FieldName; label: string; type: string; autoComplete: string; placeholder?: string }[] = [
   { name: "name", label: "Full name", type: "text", autoComplete: "name" },
@@ -23,7 +38,7 @@ export function ContactForm() {
 }
 
 function EnquiryForm({ onReset }: { onReset: () => void }) {
-  const [state, formAction, pending] = useActionState(sendEnquiry, initialState);
+  const [state, formAction, pending] = useActionState(submitEnquiry, initialState);
   const formRef = useRef<HTMLFormElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
 

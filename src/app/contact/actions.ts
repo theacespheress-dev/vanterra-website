@@ -1,21 +1,6 @@
 "use server";
 
-import { site } from "@/config/site";
-
-export type FieldName = "name" | "email" | "phone" | "message";
-
-export type EnquiryState = {
-  status: "idle" | "success" | "error";
-  message?: string;
-  errors?: Partial<Record<FieldName, string>>;
-  values?: Partial<Record<FieldName, string>>;
-};
-
-const LIMITS: Record<FieldName, number> = { name: 120, email: 200, phone: 40, message: 5000 };
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PHONE_RE = /^[+()\d\s.-]{6,}$/;
-
-const text = (formData: FormData, key: FieldName) => String(formData.get(key) ?? "").trim().slice(0, LIMITS[key]);
+import { isSpam, readEnquiry, unavailableMessage, validateEnquiry, type EnquiryState } from "./enquiry";
 
 /**
  * Validates the contact form and emails the enquiry.
@@ -27,30 +12,12 @@ const text = (formData: FormData, key: FieldName) => String(formData.get(key) ??
  * production tells the visitor to email the company instead.
  */
 export async function sendEnquiry(_prev: EnquiryState, formData: FormData): Promise<EnquiryState> {
-  const values = {
-    name: text(formData, "name"),
-    email: text(formData, "email"),
-    phone: text(formData, "phone"),
-    message: text(formData, "message"),
-  };
+  // Spam trap: report success so bots learn nothing.
+  if (isSpam(formData)) return { status: "success", message: "Thank you. Your enquiry has been sent." };
 
-  // Spam trap: a hidden field that people never fill in.
-  if (String(formData.get("company_website") ?? "") !== "") {
-    return { status: "success", message: "Thank you. Your enquiry has been sent." };
-  }
-
-  const errors: EnquiryState["errors"] = {};
-  if (!values.name) errors.name = "Please enter your name.";
-  if (!values.email) errors.email = "Please enter your email address.";
-  else if (!EMAIL_RE.test(values.email)) errors.email = "Please enter a valid email address, like name@company.com.";
-  if (!values.phone) errors.phone = "Please enter your phone number.";
-  else if (!PHONE_RE.test(values.phone)) errors.phone = "Please enter a valid phone number, including the country code.";
-  if (!values.message) errors.message = "Please tell us what you need.";
-  else if (values.message.length < 10) errors.message = "Please add a little more detail about what you need.";
-
-  if (Object.keys(errors).length > 0) {
-    return { status: "error", message: "Please check the highlighted fields.", errors, values };
-  }
+  const values = readEnquiry(formData);
+  const invalid = validateEnquiry(values);
+  if (invalid) return invalid;
 
   const { RESEND_API_KEY, CONTACT_TO_EMAIL, CONTACT_FROM_EMAIL } = process.env;
   const subject = `Website enquiry from ${values.name}`;
@@ -88,8 +55,4 @@ export async function sendEnquiry(_prev: EnquiryState, formData: FormData): Prom
   }
 
   return { status: "success", message: "Thank you. Your enquiry has been sent, and we will reply as soon as we can." };
-}
-
-function unavailableMessage() {
-  return `Sorry, your enquiry could not be sent just now. Please try again, or email us directly at ${site.contact.email}.`;
 }
